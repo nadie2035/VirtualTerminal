@@ -65,7 +65,7 @@ public sealed class CommandLineSession : TerminalSession
         readLoopToken = new CancellationTokenSource();
         pseudoConsole = PseudoConsoleFactory.Start(Buffer, process);
 
-        _ = Task.Factory.StartNew(ReadOutputLoop, TaskCreationOptions.LongRunning);
+        StartReadOutputLoop();
     }
     /// <summary>
     /// Starts a ConPTY session running the provided command line.
@@ -82,7 +82,7 @@ public sealed class CommandLineSession : TerminalSession
             CurrentDirectory = Path.GetDirectoryName(application)
         });
 
-        _ = Task.Factory.StartNew(ReadOutputLoop, TaskCreationOptions.LongRunning);
+        StartReadOutputLoop();
     }
 
     /// <summary>
@@ -108,12 +108,16 @@ public sealed class CommandLineSession : TerminalSession
         PseudoConsole.Resize(columns, rows);
     }
 
-    private async Task ReadOutputLoop()
+    // The ConPTY read blocks for as long as the process is silent, so the loop needs its own thread. It must stay
+    // synchronous: after an await it would resume on a thread pool thread and hold it for the whole session.
+    private void StartReadOutputLoop()
+        => _ = Task.Factory.StartNew(ReadOutputLoop, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+    private void ReadOutputLoop()
     {
         if (PseudoConsole?.Reader == null)
             return;
 
-        await Task.Yield();
         Span<byte> data = stackalloc byte[8192];
 
         try
